@@ -98,7 +98,7 @@ class TestDispatch:
         sig = inspect.signature(my_func)
         assert sig.parameters["backend"].default is None
 
-    def test_host_only_kwarg_warns(self, dispatcher):
+    def test_host_only_kwarg_raises(self, dispatcher):
         register_fake(dispatcher)
 
         @dispatcher.backend_dispatch
@@ -106,11 +106,9 @@ class TestDispatch:
             return f"cpu:{x}"
 
         with dispatcher.settings.use_backend("fake"):
-            with warnings.catch_warnings(record=True) as w:
-                warnings.simplefilter("always")
+            with pytest.raises(TypeError, match="does not support 'n_jobs'"):
                 my_func(42, n_jobs=4)
-                assert len(w) == 1
-                assert "n_jobs" in str(w[0].message)
+            assert my_func(42, n_jobs=4, backend="cpu") == "cpu:42"
 
     def test_host_default_comparison_errors_do_not_break_dispatch(self, dispatcher):
         class ExplosiveDefault:
@@ -134,8 +132,8 @@ class TestDispatch:
             return x
 
         with dispatcher.settings.use_backend("comparison_gpu"):
-            with pytest.warns(UserWarning, match="'option' has no effect"):
-                assert my_func(1, option=ExplosiveDefault()) == 1
+            with pytest.raises(TypeError, match="'option'"):
+                my_func(1, option=ExplosiveDefault())
 
     def test_noncallable_backend_export_raises_clear_error(self, dispatcher):
         class Backend:
@@ -208,12 +206,45 @@ class TestDispatch:
         second = make_second()
 
         with dispatcher.settings.use_backend("cache_gpu"):
-            with pytest.warns(UserWarning, match="first"):
-                assert first(1, first="host") == "gpu:1:None"
-            with pytest.warns(UserWarning, match="second"):
-                assert second(1, second="host") == "gpu:1:None"
+            with pytest.raises(TypeError, match="'first'"):
+                first(1, first="host")
+            with pytest.raises(TypeError, match="'second'"):
+                second(1, second="host")
 
-    def test_host_only_positional_arg_warns_and_is_not_forwarded(self, dispatcher):
+    def test_can_dispatch_declines_to_cpu(self, dispatcher):
+        backend = register_fake(dispatcher)
+        seen = []
+
+        def can_dispatch(func_name, arguments):
+            seen.append((func_name, arguments))
+            return arguments["x"] != "host"
+
+        backend.can_dispatch = can_dispatch
+
+        @dispatcher.backend_dispatch
+        def my_func(x, n_jobs=None):
+            return f"cpu:{x}:{n_jobs}"
+
+        with dispatcher.settings.use_backend("fake"):
+            assert my_func("host", n_jobs=4) == "cpu:host:4"
+            assert my_func("device") == "gpu:device:None"
+        assert seen == [
+            ("my_func", {"x": "host", "n_jobs": 4}),
+            ("my_func", {"x": "device"}),
+        ]
+
+    def test_dispatched_functions_lists_decorated(self, dispatcher):
+        @dispatcher.backend_dispatch
+        def first(x):
+            return x
+
+        @dispatcher.backend_dispatch
+        def second(x):
+            return x
+
+        assert dispatcher.dispatched_functions == (first, second)
+
+    def test_host_only_positional_arg_raises(self, dispatcher):
         register_fake(dispatcher)
 
         @dispatcher.backend_dispatch
@@ -221,11 +252,8 @@ class TestDispatch:
             return f"cpu:{x}:{n_jobs}"
 
         with dispatcher.settings.use_backend("fake"):
-            with warnings.catch_warnings(record=True) as w:
-                warnings.simplefilter("always")
-                assert my_func(42, 4) == "gpu:42:None"
-                assert len(w) == 1
-                assert "n_jobs" in str(w[0].message)
+            with pytest.raises(TypeError, match="'n_jobs'"):
+                my_func(42, 4)
 
     def test_host_only_kwarg_default_silent(self, dispatcher):
         register_fake(dispatcher)
@@ -353,7 +381,7 @@ class TestDispatch:
         with pytest.raises(TypeError, match=r"variadic positional.*\\*args"):
             dispatcher.backend_dispatch(my_func)
 
-    def test_ambiguous_default_comparison_warns_instead_of_crashing(self, dispatcher):
+    def test_ambiguous_default_comparison_raises_clear_error(self, dispatcher):
         class AmbiguousTruth:
             def __bool__(self):
                 raise ValueError("ambiguous")
@@ -385,8 +413,8 @@ class TestDispatch:
                 assert my_func(1, option=default) == 1
                 assert caught == []
 
-            with pytest.warns(UserWarning, match="option"):
-                assert my_func(2, option=DefaultValue()) == 2
+            with pytest.raises(TypeError, match="'option'"):
+                my_func(2, option=DefaultValue())
 
     def test_positional_only_backend_defaults_are_not_shifted(self, dispatcher):
         class Backend:

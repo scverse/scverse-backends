@@ -12,15 +12,6 @@ from scverse_backends import BackendDispatcher
 _dispatcher = BackendDispatcher(
     entrypoint_group="example_host.backends",
     host_name="example_host",
-    trusted_backends={
-        "example_accel": {
-            "aliases": ["example", "accelerated"],
-            "package": "example-host-accel",
-        },
-    },
-    reserved_backends={
-        "generic": "Use a concrete backend alias instead.",
-    },
 )
 
 backend_dispatch = _dispatcher.backend_dispatch
@@ -44,7 +35,10 @@ independently in the same process.
 : Used in error messages and as the prefix of the settings `ContextVar`.
 
 `trusted_backends` (optional)
-: Mapping of canonical backend name to
+: Defaults to `SCVERSE_TRUSTED_BACKENDS`, the backends trusted across scverse
+  (currently `rapids-singlecell` with the aliases `cuda`, `rapids`, and
+  `rapids_singlecell`). Pass `{}` to trust none, or your own mapping of
+  canonical backend name to
   `{"aliases": [...], "package": "<pip-name>"}`. Backends listed here
   skip the "untrusted" warning on first use, and the host's error
   messages can suggest a `pip install` for known-but-not-installed
@@ -81,7 +75,8 @@ independently in the same process.
   handshake.
 
 `reserved_backends` (optional)
-: Mapping of host-reserved backend names or aliases to human-readable reasons.
+: Defaults to `SCVERSE_RESERVED_BACKENDS`, which reserves `gpu`. Pass `{}` to
+  reserve none, or your own mapping of host-reserved backend names or aliases to human-readable reasons.
   No backend may claim these names. Use this for names that are too generic or
   intentionally left undefined by the host.
 
@@ -123,12 +118,16 @@ def compute_score(data, *, method="fast", n_jobs=None, copy=False):
     method
         Scoring method.
     n_jobs
-        Number of CPU jobs (host-only — silently dropped on backends).
+        Number of CPU jobs. Backends that do not accept it raise when it is set.
     copy
         Return a copy instead of writing to ``adata``.
     """
     ...
 ```
+
+`BackendDispatcher.dispatched_functions` lists every decorated function in
+decoration order, so host tests can iterate over the dispatched API without
+keeping their own list. How calls are routed is specified in {doc}`contract`.
 
 `@backend_dispatch` injects a `backend=None` keyword and (after backends are
 discovered) merges any backend-specific parameters into the function's

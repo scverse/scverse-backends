@@ -33,6 +33,8 @@ _NUMPYDOC_SECTIONS = frozenset(
     )
 )
 _RESERVED_BACKEND_PARAM_NAMES = frozenset({"self", "cls", "backend"})
+# Optional backend attribute that may decline a call so the host runs it.
+_CAN_DISPATCH = "can_dispatch"
 
 
 def _is_injectable_backend_param(name: str, param: inspect.Parameter) -> bool:
@@ -433,6 +435,15 @@ def _class_signature(cls: type[Any]) -> inspect.Signature:
     )
 
 
+def _bind_host_arguments(
+    func: Callable, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> dict[str, Any]:
+    """Arguments the caller passed, keyed by host parameter name."""
+    sig = inspect.signature(func)
+    host_kwargs = {k: v for k, v in kwargs.items() if k in sig.parameters}
+    return dict(sig.bind_partial(*args, **host_kwargs).arguments)
+
+
 def _find_public_func(wrapper: Callable) -> Callable:
     """Find the outermost public function that wraps a dispatch wrapper.
 
@@ -669,10 +680,11 @@ class _Dispatch:
           the caller; omitted shared params use the backend's own default.
         * **backend-only** (e.g. ``use_sparse``, ``multi_gpu``) — forwarded.
         * **host-only at default value** — silently dropped.
-        * **host-only at non-default value** — dropped with a warning.
+        * **host-only at non-default value** — ``TypeError``.
 
-        If the active backend does not implement the decorated function, the
-        call falls back to the CPU implementation transparently.
+        If the active backend does not implement the decorated function, or
+        its optional ``can_dispatch(func_name, arguments)`` hook returns a
+        falsy value, the call falls back to the CPU implementation.
         """
         if isinstance(func, type) or not callable(func):
             raise TypeError(
@@ -734,6 +746,11 @@ class _Dispatch:
                     f"Backend {effective!r} exposes {func_name!r}, but it "
                     "is not callable."
                 )
+            can_dispatch = getattr(backend, _CAN_DISPATCH, None)
+            if can_dispatch is not None and not can_dispatch(
+                func_name, _bind_host_arguments(func, args, kwargs)
+            ):
+                return func(*args, **kwargs)
 
             try:
                 shared, host_only, backend_only, host_defaults = self._get_param_sets(
@@ -793,6 +810,7 @@ class _Dispatch:
 
         bound = host_sig.bind(*args, **host_kwargs)
 
+        unsupported: list[str] = []
         for key, value in bound.arguments.items():
             param = host_sig.parameters[key]
             if param.kind in {
@@ -807,11 +825,15 @@ class _Dispatch:
                 if default is inspect.Parameter.empty or not _is_default_value(
                     value, default
                 ):
-                    warnings.warn(
-                        f"{key!r} has no effect on backend {backend_name!r}.",
-                        stacklevel=3,
-                    )
+                    unsupported.append(key)
 
+        if unsupported:
+            names = ", ".join(repr(name) for name in unsupported)
+            raise TypeError(
+                f"Backend {backend_name!r} does not support {names} for "
+                f"{_callable_name(func)!r}. Use the default value or pass "
+                "backend='cpu'."
+            )
         return adapter_kwargs
 
     @staticmethod
