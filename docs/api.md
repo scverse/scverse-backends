@@ -10,6 +10,7 @@ these members:
 | `backend_dispatch` | decorate a module-level function |
 | `backend_class` | decorate a completely replaceable class |
 | `settings` | select a default backend globally or in a context |
+| `dispatched_functions` | all functions decorated with `backend_dispatch` |
 | `get_backend(name)` | retrieve a discovered adapter |
 | `available_backend_names()` | list registered canonical names and aliases |
 
@@ -23,6 +24,9 @@ these members:
    BackendDispatcher
    Settings
 ```
+
+`SCVERSE_TRUSTED_BACKENDS` and `SCVERSE_RESERVED_BACKENDS` are the default
+`trusted_backends` and `reserved_backends` of `BackendDispatcher`.
 
 ## Testing utilities
 

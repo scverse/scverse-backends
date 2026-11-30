@@ -1,5 +1,22 @@
 # Release notes
 
+## 0.1.0 — unreleased
+
+### Shared scverse configuration
+
+- `BackendDispatcher` trusts `SCVERSE_TRUSTED_BACKENDS` and reserves
+  `SCVERSE_RESERVED_BACKENDS` by default, so scverse hosts no longer copy the
+  trust configuration. Pass `{}` to opt out.
+- `BackendDispatcher.dispatched_functions` lists the decorated functions.
+
+### Stricter dispatch
+
+- A host-only parameter set to a non-default value now raises `TypeError`
+  instead of being dropped with a warning.
+- Backends can define `can_dispatch(func_name, arguments)` to decline a call,
+  which then runs the host implementation.
+- The dispatch contract is documented on its own page.
+
 ## 0.0.3 — 2026-07-23
 
 ### Whole-class dispatch

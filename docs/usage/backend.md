@@ -190,7 +190,10 @@ At dispatch time:
 | in both host and backend signatures, and provided by the caller | forwarded to the backend |
 | backend-only | forwarded to the backend |
 | host-only at default value | silently dropped |
-| host-only at non-default value | dropped with a warning |
+| host-only at non-default value | `TypeError` |
+
+To honour or safely ignore a host parameter such as `n_jobs`, accept it in the
+backend signature. The full rules are in {doc}`contract`.
 
 If a shared parameter is omitted by the caller, `scverse-backends` does
 not inject the host default into the backend call. That lets the backend's
@@ -210,6 +213,21 @@ batch_size (my_backend)
 
 Private parameters such as `_internal` are not injected into host docs.
 Use public keyword-only parameters for user-facing backend options.
+
+## Declining a call
+
+A backend that cannot handle some inputs defines `can_dispatch` in its adapter.
+It receives the function name and the caller's arguments keyed by host
+parameter name. A falsy return runs the host implementation instead:
+
+```python
+def can_dispatch(func_name, arguments):
+    data = arguments.get("data")
+    return data is None or is_on_device(data)
+```
+
+`can_dispatch` applies to `@backend_dispatch` functions only, not to
+`@backend_class`.
 
 ## Complete class implementations
 
@@ -308,6 +326,8 @@ my_backend = "my_backend._backends.example_host"
 - Use concrete aliases; do not claim `cpu` or host-reserved generic names.
 - Keep adapter imports cheap, or use `__getattr__` for lazy loading.
 - Match host function names and shared parameter names.
+- Accept host parameters you can honour or ignore; others raise.
+- Define `can_dispatch` if some inputs must run on the host.
 - Put backend-only option docs in the backend function's numpydoc.
 - Export same-named classes for hosts using `@backend_class`, and keep their
   constructor contracts compatible.

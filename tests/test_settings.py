@@ -877,3 +877,25 @@ class TestSettings:
             dispatcher.settings.backend = "broken_gpu"
 
         assert isinstance(exc_info.value.__cause__, RuntimeError)
+
+
+def test_scverse_trust_is_the_default():
+    from scverse_backends import (
+        SCVERSE_RESERVED_BACKENDS,
+        SCVERSE_TRUSTED_BACKENDS,
+        BackendDispatcher,
+    )
+
+    d = BackendDispatcher(entrypoint_group="scverse_backends.test.none", host_name="h")
+    assert set(d._registry.trusted_backends) == set(SCVERSE_TRUSTED_BACKENDS)
+    assert d._registry.reserved_backends == dict(SCVERSE_RESERVED_BACKENDS)
+    assert d._registry._trusted_aliases["cuda"] == "rapids-singlecell"
+
+    bare = BackendDispatcher(
+        entrypoint_group="scverse_backends.test.none",
+        host_name="h",
+        trusted_backends={},
+        reserved_backends={},
+    )
+    assert bare._registry.trusted_backends == {}
+    assert bare._registry.reserved_backends == {}

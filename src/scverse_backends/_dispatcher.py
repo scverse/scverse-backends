@@ -6,6 +6,10 @@ from collections.abc import Callable, Mapping
 from typing import Any, ParamSpec, TypeVar
 
 from scverse_backends._dispatch import _ClassDispatch, _Dispatch
+from scverse_backends._known_backends import (
+    SCVERSE_RESERVED_BACKENDS,
+    SCVERSE_TRUSTED_BACKENDS,
+)
 from scverse_backends._registry import _Registry
 from scverse_backends._settings import _Settings
 
@@ -30,6 +34,8 @@ class BackendDispatcher:
         Name of the host library, used in error messages.
     trusted_backends
         Mapping of canonical backend name to ``{"aliases": [...], "package": "pip-name"}``.
+        Defaults to :data:`SCVERSE_TRUSTED_BACKENDS`, the backends trusted
+        across scverse; pass ``{}`` to trust none.
         Backends not in this list still work but emit a warning on first use.
         For trusted backends, ``package`` is also used as the expected Python
         distribution name during entrypoint discovery. Use ``distributions`` for
@@ -39,10 +45,18 @@ class BackendDispatcher:
     reserved_backends
         Host-owned backend names or aliases that no backend may claim. Values
         are human-readable reasons shown when users request a reserved name.
+        Defaults to :data:`SCVERSE_RESERVED_BACKENDS`; pass ``{}`` to reserve none.
 
     Examples
     --------
     >>> from scverse_backends import BackendDispatcher
+    >>> _dispatcher = BackendDispatcher(
+    ...     entrypoint_group="example_host.backends",
+    ...     host_name="example_host",
+    ... )
+
+    A host outside scverse passes its own trust configuration:
+
     >>> _dispatcher = BackendDispatcher(
     ...     entrypoint_group="example_host.backends",
     ...     host_name="example_host",
@@ -79,8 +93,12 @@ class BackendDispatcher:
         self._registry = _Registry(
             entrypoint_group=entrypoint_group,
             host_name=host_name,
-            trusted_backends=trusted_backends or {},
-            reserved_backends=reserved_backends,
+            trusted_backends=SCVERSE_TRUSTED_BACKENDS
+            if trusted_backends is None
+            else trusted_backends,
+            reserved_backends=SCVERSE_RESERVED_BACKENDS
+            if reserved_backends is None
+            else reserved_backends,
         )
         self._settings = _Settings(self._registry)
         self._dispatch_impl = _Dispatch(self._registry, self._settings)
@@ -108,6 +126,11 @@ class BackendDispatcher:
     def settings(self) -> _Settings:
         """Settings object exposing ``.backend`` and ``.use_backend()``."""
         return self._settings
+
+    @property
+    def dispatched_functions(self) -> tuple[Callable[..., Any], ...]:
+        """Functions decorated with ``backend_dispatch``, in decoration order."""
+        return tuple(self._dispatch_impl._dispatched_functions)
 
     def get_backend(self, name: str) -> Any | None:
         """Look up a backend by name or alias. Returns ``None`` for ``"cpu"``."""

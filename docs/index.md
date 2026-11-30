@@ -60,6 +60,7 @@ to.
 
 usage/host
 usage/backend
+usage/contract
 usage/conformance
 release-notes
 api
